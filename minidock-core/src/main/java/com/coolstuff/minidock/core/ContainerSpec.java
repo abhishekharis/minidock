@@ -1,0 +1,24 @@
+package com.coolstuff.minidock.core;
+
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.List;
+import java.util.OptionalLong;
+
+public record ContainerSpec(
+        String id,
+        List<String> command,
+        Path rootfs,
+        OptionalLong cpuMaxMicros,
+        OptionalLong memoryLimitBytes) {
+
+    public ContainerSpec {
+        command = List.copyOf(command);
+        if (command.isEmpty()) {
+            throw new IllegalArgumentException("command must not be empty");
+        }
+        if (!Files.exists(rootfs)) {
+            throw new IllegalArgumentException("rootfs does not exist: " + rootfs);
+        }
+    }
+}
