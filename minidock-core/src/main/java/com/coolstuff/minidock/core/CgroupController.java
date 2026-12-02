@@ -2,7 +2,11 @@ package com.coolstuff.minidock.core;
 
 import java.io.IOException;
 import java.nio.file.Files;
+import java.nio.file.DirectoryNotEmptyException;
 import java.nio.file.Path;
+import java.nio.file.StandardOpenOption;
+import java.util.List;
+import java.util.stream.Stream;
 import java.util.OptionalLong;
 
 /**
@@ -42,6 +46,48 @@ public class CgroupController {
             Files.writeString(dir.resolve("memory.max"), Long.toString(spec.memoryLimitBytes().getAsLong()));
         }
         return dir;
+    }
+
+    /** Appends {@code pid} as a line to {@code cgroupDir/cgroup.procs}. */
+    public void attach(Path cgroupDir, long pid) throws IOException {
+        Files.writeString(cgroupDir.resolve("cgroup.procs"), pid + System.lineSeparator(),
+                StandardOpenOption.CREATE, StandardOpenOption.APPEND);
+    }
+
+    /**
+     * Removes the cgroup directory. Refuses (IllegalStateException) while cgroup.procs still
+     * lists a live pid. On real cgroupfs an empty cgroup is removed with a plain rmdir; for
+     * plain-directory roots (tests) the leftover files are removed first.
+     */
+    public void delete(Path cgroupDir) throws IOException {
+        Path procs = cgroupDir.resolve("cgroup.procs");
+        if (Files.exists(procs)) {
+            for (String line : Files.readAllLines(procs)) {
+                String trimmed = line.trim();
+                if (trimmed.isEmpty()) {
+                    continue;
+                }
+                long pid;
+                try {
+                    pid = Long.parseLong(trimmed);
+                } catch (NumberFormatException e) {
+                    continue;
+                }
+                if (ProcessHandle.of(pid).map(ProcessHandle::isAlive).orElse(false)) {
+                    throw new IllegalStateException("cgroup " + cgroupDir + " still has live pid " + pid);
+                }
+            }
+        }
+        try {
+            Files.deleteIfExists(cgroupDir);
+        } catch (DirectoryNotEmptyException e) {
+            try (Stream<Path> children = Files.list(cgroupDir)) {
+                for (Path child : (Iterable<Path>) children::iterator) {
+                    Files.deleteIfExists(child);
+                }
+            }
+            Files.deleteIfExists(cgroupDir);
+        }
     }
 
     private static void requirePositiveIfPresent(OptionalLong limit, String name) {

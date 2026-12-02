@@ -3,6 +3,7 @@ package com.coolstuff.minidock.core;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.IOException;
 import java.nio.file.Files;
@@ -93,5 +94,34 @@ class CgroupControllerTest {
         assertThrows(java.nio.file.FileAlreadyExistsException.class,
                 () -> controller.create(specWithLimits(OptionalLong.of(70_000), OptionalLong.empty())));
         assertEquals("50000 100000", Files.readString(dir.resolve("cpu.max")).trim());
+    }
+
+    private ContainerSpec specWithNoLimits() {
+        return specWithLimits(OptionalLong.empty(), OptionalLong.empty());
+    }
+
+    @Test
+    void attachAppendsPidToProcsFile() throws IOException {
+        CgroupController controller = new CgroupController(tempCgroupRoot);
+        Path dir = controller.create(specWithNoLimits());
+        controller.attach(dir, 12345);
+        assertEquals("12345", Files.readString(dir.resolve("cgroup.procs")).trim());
+    }
+
+    @Test
+    void deleteRemovesTheDirectoryWhenNoLivePidIsAttached() throws IOException {
+        CgroupController controller = new CgroupController(tempCgroupRoot);
+        Path dir = controller.create(specWithNoLimits());
+        controller.delete(dir);
+        assertFalse(Files.exists(dir));
+    }
+
+    @Test
+    void deleteThrowsWhenALivePidIsStillAttached() throws IOException {
+        CgroupController controller = new CgroupController(tempCgroupRoot);
+        Path dir = controller.create(specWithNoLimits());
+        controller.attach(dir, ProcessHandle.current().pid());
+        assertThrows(IllegalStateException.class, () -> controller.delete(dir));
+        assertTrue(Files.exists(dir));
     }
 }
