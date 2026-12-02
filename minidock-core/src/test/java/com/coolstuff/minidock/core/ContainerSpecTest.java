@@ -33,4 +33,10 @@ class ContainerSpecTest {
         assertThrows(IllegalArgumentException.class,
             () -> new ContainerSpec("c1", List.of("/bin/sh"), Path.of("/does/not/exist"), OptionalLong.empty(), OptionalLong.empty()));
     }
+
+    @Test
+    void relativeRootfsIsRejected() {
+        assertThrows(IllegalArgumentException.class,
+            () -> new ContainerSpec("c1", List.of("/bin/sh"), Path.of("."), OptionalLong.empty(), OptionalLong.empty()));
+    }
 }

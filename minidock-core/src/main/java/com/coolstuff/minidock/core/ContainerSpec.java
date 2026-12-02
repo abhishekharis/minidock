@@ -21,6 +21,9 @@ public record ContainerSpec(
         if (command.isEmpty()) {
             throw new IllegalArgumentException("command must not be empty");
         }
+        if (rootfs == null || !rootfs.isAbsolute()) {
+            throw new IllegalArgumentException("rootfs must be an absolute path: " + rootfs);
+        }
         if (!Files.exists(rootfs)) {
             throw new IllegalArgumentException("rootfs does not exist: " + rootfs);
         }

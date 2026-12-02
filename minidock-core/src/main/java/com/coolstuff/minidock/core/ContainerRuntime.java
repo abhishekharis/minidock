@@ -55,13 +55,19 @@ public class ContainerRuntime {
         try {
             Files.createDirectories(logDir);
             // Clear the cgroup left over from a previous run (restart); refuses if pids still live.
-            Path previous = cgroupDirs.remove(id);
+            Path previous = cgroupDirs.get(id);
             if (previous != null) {
                 cgroups.delete(previous);
+                cgroupDirs.remove(id);
             }
             cgroupDir = cgroups.create(spec);
-            process = launcher.launch(NamespaceLauncher.buildCommand(spec), logFile(id));
-            cgroups.attach(cgroupDir, process.pid());
+            process = launcher.launch(wrapJoiningCgroup(cgroupDir, NamespaceLauncher.buildCommand(spec)), logFile(id));
+            // The wrapper already joined the cgroup before exec; this is a best-effort fallback.
+            try {
+                cgroups.attach(cgroupDir, process.pid());
+            } catch (IOException ignored) {
+                // the process may already have joined (or exited); not fatal
+            }
         } catch (IOException e) {
             if (process != null) {
                 process.destroyForcibly();
@@ -89,10 +95,13 @@ public class ContainerRuntime {
         }
         Process p = processes.get(id);
         if (p != null) {
+            // Snapshot first: once the parent dies its children are reparented and untraceable.
+            List<ProcessHandle> descendants = p.toHandle().descendants().toList();
+            killCgroup(cgroupDirs.get(id));
+            descendants.forEach(ProcessHandle::destroyForcibly);
             p.destroy();
             try {
                 if (!p.waitFor(GRACE_SECONDS, TimeUnit.SECONDS)) {
-                    killCgroup(cgroupDirs.get(id));
                     p.destroyForcibly();
                     p.waitFor(GRACE_SECONDS, TimeUnit.SECONDS);
                 }
@@ -137,6 +146,14 @@ public class ContainerRuntime {
         } catch (IOException e) {
             throw new UncheckedIOException(e);
         }
+    }
+
+    /** Wraps argv in a shell that joins the cgroup before exec, so no work escapes the limits. */
+    static List<String> wrapJoiningCgroup(Path cgroupDir, List<String> command) {
+        List<String> wrapped = new ArrayList<>(List.of("/bin/sh", "-c", "echo $$ > \"$0\" && exec \"$@\"",
+                cgroupDir.resolve("cgroup.procs").toString()));
+        wrapped.addAll(command);
+        return List.copyOf(wrapped);
     }
 
     private Container get(String id) {

@@ -101,6 +101,9 @@ public class ContainerController {
 
     @ExceptionHandler(UncheckedIOException.class)
     public ResponseEntity<Map<String, String>> io(UncheckedIOException e) {
+        if (e.getCause() instanceof java.nio.file.FileAlreadyExistsException) {
+            return error(HttpStatus.CONFLICT, e);
+        }
         return error(HttpStatus.INTERNAL_SERVER_ERROR, e);
     }
 

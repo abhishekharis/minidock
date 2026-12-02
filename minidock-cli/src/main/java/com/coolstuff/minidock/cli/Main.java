@@ -69,8 +69,24 @@ public final class Main {
                 break;
             }
             switch (a) {
-                case "--cpu" -> cpu = Long.parseLong(args[++i]);
-                case "--mem" -> mem = Long.parseLong(args[++i]);
+                case "--cpu", "--mem" -> {
+                    if (i + 1 >= args.length) {
+                        System.err.println(a + " requires a value");
+                        return usage();
+                    }
+                    long v;
+                    try {
+                        v = Long.parseLong(args[++i]);
+                    } catch (NumberFormatException e) {
+                        System.err.println(a + " requires a numeric value");
+                        return usage();
+                    }
+                    if (a.equals("--cpu")) {
+                        cpu = v;
+                    } else {
+                        mem = v;
+                    }
+                }
                 default -> positional.add(a);
             }
         }

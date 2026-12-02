@@ -79,7 +79,10 @@ class ContainerRuntimeTest {
         Container c = runtime.start("a");
         assertEquals(ContainerStatus.RUNNING, c.status());
         assertTrue(c.pid() > 0);
-        assertEquals(NamespaceLauncher.buildCommand(specA), launched.get(0));
+        assertEquals(ContainerRuntime.wrapJoiningCgroup(cgroupRoot.resolve("a"), NamespaceLauncher.buildCommand(specA)),
+                launched.get(0));
+        assertEquals(List.of("/bin/sh", "-c", "echo $$ > \"$0\" && exec \"$@\"",
+                cgroupRoot.resolve("a").resolve("cgroup.procs").toString()), launched.get(0).subList(0, 4));
         assertEquals(Long.toString(c.pid()), Files.readString(cgroupRoot.resolve("a").resolve("cgroup.procs")).trim());
         runtime.stop("a");
     }
@@ -196,5 +199,53 @@ class ContainerRuntimeTest {
         assertThrows(java.io.UncheckedIOException.class, () -> failing.start("a"));
         assertFalse(Files.exists(cgroupRoot.resolve("a")));
         assertEquals(ContainerStatus.CREATED, failing.list().get(0).status());
+    }
+
+    @Test
+    void stopKillsGrandchildren() throws Exception {
+        ContainerRuntime tree = new ContainerRuntime(new CgroupController(cgroupRoot), (cmd, log) ->
+                new ProcessBuilder("/bin/sh", "-c", "sleep 30 & wait").start(), logDir);
+        tree.create(specA);
+        Container c = tree.start("a");
+        ProcessHandle parent = ProcessHandle.of(c.pid()).orElseThrow();
+        List<ProcessHandle> kids = List.of();
+        for (int i = 0; i < 100 && kids.isEmpty(); i++) {
+            kids = parent.descendants().toList();
+            Thread.sleep(50);
+        }
+        assertFalse(kids.isEmpty());
+        tree.stop("a");
+        for (ProcessHandle k : kids) {
+            for (int i = 0; i < 100 && k.isAlive(); i++) {
+                Thread.sleep(50);
+            }
+            assertFalse(k.isAlive());
+        }
+    }
+
+    @Test
+    void repeatedRestartCyclesLeaveNoOrphanedCgroup() {
+        runtime.create(specA);
+        runtime.start("a");
+        runtime.stop("a");
+        runtime.start("a");
+        runtime.stop("a");
+        runtime.remove("a");
+        assertFalse(Files.exists(cgroupRoot.resolve("a")));
+    }
+
+    @Test
+    void failedCgroupDeleteOnRestartKeepsMapEntry() throws Exception {
+        runtime.create(specA);
+        runtime.start("a");
+        runtime.stop("a");
+        // A live pid in cgroup.procs makes delete refuse, simulating a cgroup that cannot be deleted yet.
+        Path procs = cgroupRoot.resolve("a").resolve("cgroup.procs");
+        Files.writeString(procs, ProcessHandle.current().pid() + "\n");
+        assertThrows(IllegalStateException.class, () -> runtime.start("a"));
+        // Entry was retained, so once the pid is gone the next start cleans up and succeeds.
+        Files.writeString(procs, "");
+        assertEquals(ContainerStatus.RUNNING, runtime.start("a").status());
+        runtime.stop("a");
     }
 }

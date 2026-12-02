@@ -44,7 +44,7 @@ sudo ./gradlew :minidock-api:bootRun
 ```
 
 Defaults: cgroup root `/sys/fs/cgroup/minidock`, log dir `/var/log/minidock` (override with
-`--minidock.cgroup-root=...` / `--minidock.log-dir=...`). Expected: Spring Boot starts on port 8080.
+`--minidock.cgroup-root=...` / `--minidock.log-dir=...`). Expected: Spring Boot starts on port 8080, bound to `127.0.0.1` only (`server.address` in `application.properties`; the API is unauthenticated and runs as root, so do not expose it).
 
 ## 4. Start a container
 
@@ -80,8 +80,8 @@ Expected, in the logs output: the container's `ps aux` lists only its own few pr
 `sh`/`sleep`, not the host's init/systemd). `unshare --uts` starts with a copy of the host's hostname, so to
 prove UTS isolation, change it inside the container: run a container with
 `/bin/sh -c "hostname isolated; hostname; sleep 100"`, confirm its logs print `isolated`, and confirm that
-`hostname` on the host is unchanged. Also compare `readlink /proc/$PID/ns/pid` and `/proc/1/ns/pid` (they must differ for the unshare
-child).
+`hostname` on the host is unchanged. Also compare namespaces: `$PID` is the `unshare` parent, which stays in the host namespace; find the namespaced child with
+`CHILD=$(pgrep -P $PID)` and check that `sudo readlink /proc/$CHILD/ns/pid` differs from `readlink /proc/1/ns/pid`.
 
 ## 6. Verify memory limit enforcement (OOM kill)
 
@@ -95,9 +95,7 @@ cat /sys/fs/cgroup/minidock/oom/memory.events        # expect oom_kill >= 1
 curl -s localhost:8080/containers/oom/logs
 ```
 
-Expected: `memory.max` is `16777216`, `memory.events` shows `oom_kill` greater than 0. Caveat: the process is
-attached to the cgroup just after it starts, so a workload that allocates within its first milliseconds can race
-the attach; the sleep-then-allocate pattern is more reliable (prepend `sleep 1;` to the command if needed).
+Expected: `memory.max` is `16777216`, `memory.events` shows `oom_kill` greater than 0. The process joins its cgroup via a shell wrapper before `exec`, so even a workload that allocates immediately is accounted and limited (no `sleep 1;` workaround needed). `stop` also kills the whole process tree (descendants plus `cgroup.kill`).
 
 ## 7. Remove and verify cgroup cleanup
 
