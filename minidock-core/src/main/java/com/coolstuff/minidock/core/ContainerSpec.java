@@ -13,6 +13,10 @@ public record ContainerSpec(
         OptionalLong memoryLimitBytes) {
 
     public ContainerSpec {
+        // id becomes a cgroup dir name and a log file name: reject anything path-like.
+        if (id == null || !id.matches("[A-Za-z0-9][A-Za-z0-9_.-]{0,63}") || id.contains("..")) {
+            throw new IllegalArgumentException("invalid container id: " + id);
+        }
         command = List.copyOf(command);
         if (command.isEmpty()) {
             throw new IllegalArgumentException("command must not be empty");

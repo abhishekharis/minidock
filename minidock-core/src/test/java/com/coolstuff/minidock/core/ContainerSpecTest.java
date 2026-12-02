@@ -20,6 +20,15 @@ class ContainerSpecTest {
     }
 
     @Test
+    void pathLikeOrBlankIdsAreRejected() {
+        for (String bad : new String[] {"", "../x", "a/b", ".hidden", "a..b", "with space"}) {
+            assertThrows(IllegalArgumentException.class,
+                () -> new ContainerSpec(bad, List.of("/bin/sh"), existingRootfs, OptionalLong.empty(), OptionalLong.empty()),
+                bad);
+        }
+    }
+
+    @Test
     void nonExistentRootfsIsRejected() {
         assertThrows(IllegalArgumentException.class,
             () -> new ContainerSpec("c1", List.of("/bin/sh"), Path.of("/does/not/exist"), OptionalLong.empty(), OptionalLong.empty()));
