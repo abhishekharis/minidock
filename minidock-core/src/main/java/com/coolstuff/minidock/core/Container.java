@@ -7,8 +7,8 @@ public final class Container {
     private final String id;
     private final ContainerSpec spec;
     private final Instant createdAt;
-    private ContainerStatus status = ContainerStatus.CREATED;
-    private long pid;
+    private volatile ContainerStatus status = ContainerStatus.CREATED;
+    private volatile long pid;
 
     Container(String id, ContainerSpec spec, Instant createdAt) {
         this.id = id;
